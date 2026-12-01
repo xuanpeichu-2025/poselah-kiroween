@@ -1,16 +1,21 @@
 "use client";
 
+import { useEffect } from "react";
 import { coverCrop } from "@/lib/crop";
 import { useCamera } from "@/hooks/useCamera";
 import StatusMessage, { CAMERA_DENIED_COPY } from "./StatusMessage";
 
 interface Props {
   active: boolean;
+  onFacingChange?: (facing: "user" | "environment") => void;
 }
 
-export default function CameraView({ active }: Props) {
+export default function CameraView({ active, onFacingChange }: Props) {
   const { videoRef, facing, status, resolution, flip, retry } =
     useCamera(active);
+  useEffect(() => {
+    onFacingChange?.(facing);
+  }, [facing, onFacingChange]);
   const mirrored = facing === "user";
 
   let crop = "";
