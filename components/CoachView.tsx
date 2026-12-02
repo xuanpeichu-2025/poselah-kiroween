@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import CameraView from "./CameraView";
 import HeadingArrows from "./overlays/HeadingArrows";
 import TiltArrows from "./overlays/TiltArrows";
 import LevelLine from "./overlays/LevelLine";
 import ReadyState from "./overlays/ReadyState";
+import ScanRing from "./overlays/ScanRing";
 import {
   MOTION_DENIED_COPY,
   MOTION_PROMPT_COPY,
@@ -13,6 +14,8 @@ import {
   StatusBanner,
 } from "./StatusMessage";
 import { useDeviceOrientation } from "@/hooks/useDeviceOrientation";
+import { useScan } from "@/hooks/useScan";
+import { canStop, coveredCount } from "@/lib/slices";
 import {
   headingDelta,
   headingWithinTolerance,
@@ -27,22 +30,7 @@ export default function CoachView() {
   const [front, setFront] = useState(false);
   const { status, orientation, source, requestPermission } =
     useDeviceOrientation(true);
-  // Camera-corrected heading target (TEMPORARY test target; removed in T12).
-  const [targetHeading, setTargetHeading] = useState<number | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    },
-    [],
-  );
-  const showToast = (msg: string) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast(msg);
-    toastTimer.current = setTimeout(() => setToast(null), 2000);
-  };
-
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const corrected = orientation
     ? orientForCamera(
         orientation.heading,
@@ -51,6 +39,13 @@ export default function CoachView() {
       )
     : null;
 
+  const scan = useScan({
+    video,
+    heading: corrected?.heading ?? null,
+    profile: front ? "selfie" : "back",
+    camera: front ? "front" : "back",
+  });
+  const targetHeading = scan.targetHeading;
   const hasTarget = targetHeading !== null && corrected !== null;
   const hDelta = hasTarget ? headingDelta(corrected.heading, targetHeading) : 0;
   const tDelta = hasTarget ? TEMP_TILT_TARGET - corrected.tilt : 0;
@@ -63,7 +58,11 @@ export default function CoachView() {
 
   return (
     <>
-      <CameraView active onFacingChange={(f) => setFront(f === "user")} />
+      <CameraView
+        active
+        onFacingChange={(f) => setFront(f === "user")}
+        onVideoChange={setVideo}
+      />
       {status === "active" && orientation ? (
         <div className="pointer-events-none fixed inset-0">
           <LevelLine roll={roll} />
@@ -78,40 +77,37 @@ export default function CoachView() {
             h {corrected?.heading.toFixed(0)} t {corrected?.tilt.toFixed(0)} r{" "}
             {roll.toFixed(0)} {source === "absolute" ? "abs" : "rel"}
           </div>
-          {!hasTarget ? (
+          {scan.scanning ? <ScanRing coverage={scan.coverage} /> : null}
+          {!hasTarget && !scan.scanning ? (
             <div className="absolute inset-x-0 top-14 text-center text-sm text-white drop-shadow">
               Scan to find the best spot
             </div>
           ) : null}
-          <div className="pointer-events-auto absolute bottom-6 left-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!corrected) return;
-                const t = Math.round((corrected.heading + 90) % 360) % 360;
-                setTargetHeading(t);
-                showToast(`Target set: ${t} deg`);
-              }}
-              className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
-            >
-              Set test target
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTargetHeading(null);
-                showToast("Target cleared");
-              }}
-              className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
-            >
-              Clear target
-            </button>
-          </div>
-          {toast ? (
-            <div className="absolute inset-x-0 bottom-20 text-center text-sm text-white drop-shadow">
-              {toast}
+          {scan.scanning ? (
+            <div className="absolute inset-x-0 top-14 text-center text-sm text-white drop-shadow">
+              Turn slowly in place. {coveredCount(scan.coverage)} of 12
             </div>
           ) : null}
+          <div className="pointer-events-auto absolute bottom-6 left-4 flex gap-2">
+            {scan.scanning ? (
+              <button
+                type="button"
+                onClick={scan.stop}
+                disabled={!canStop(scan.coverage)}
+                className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900 disabled:opacity-50"
+              >
+                Stop scan
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={scan.start}
+                className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
+              >
+                {hasTarget ? "Rescan" : "Start scan"}
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
       {status === "needs-permission" ? (

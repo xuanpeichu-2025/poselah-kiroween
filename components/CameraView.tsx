@@ -8,14 +8,19 @@ import StatusMessage, { CAMERA_DENIED_COPY } from "./StatusMessage";
 interface Props {
   active: boolean;
   onFacingChange?: (facing: "user" | "environment") => void;
+  onVideoChange?: (video: HTMLVideoElement | null) => void;
 }
 
-export default function CameraView({ active, onFacingChange }: Props) {
+export default function CameraView({ active, onFacingChange, onVideoChange }: Props) {
   const { videoRef, facing, status, resolution, flip, retry } =
     useCamera(active);
   useEffect(() => {
     onFacingChange?.(facing);
   }, [facing, onFacingChange]);
+  useEffect(() => {
+    onVideoChange?.(videoRef.current);
+    return () => onVideoChange?.(null);
+  }, [videoRef, onVideoChange]);
   const mirrored = facing === "user";
 
   let crop = "";
