@@ -15,6 +15,42 @@ import {
 } from "@/lib/slices";
 const SAMPLE_W = 64;
 const INTERVAL_MS = 200; // 5 Hz
+function isBlank(d: Uint8ClampedArray): boolean {
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] | d[i + 1] | d[i + 2]) return false;
+  }
+  return true;
+}
+/**
+ * Reads a downscaled frame. Some Android Chrome builds return black frames
+ * from a willReadFrequently (software) canvas, so retry on a regular canvas.
+ */
+function grab(
+  video: HTMLVideoElement,
+  c: { sx: number; sy: number; sw: number; sh: number },
+  w: number,
+  h: number,
+  cpuRef: { current: HTMLCanvasElement | null },
+  gpuRef: { current: HTMLCanvasElement | null },
+): ImageData | null {
+  const attempt = (
+    ref: { current: HTMLCanvasElement | null },
+    opts?: CanvasRenderingContext2DSettings,
+  ) => {
+    const canvas = (ref.current ??= document.createElement("canvas"));
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", opts);
+    if (!ctx) return null;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(video, c.sx, c.sy, c.sw, c.sh, 0, 0, w, h);
+    const img = ctx.getImageData(0, 0, w, h);
+    return isBlank(img.data) ? null : img;
+  };
+  return (
+    attempt(cpuRef, { willReadFrequently: true }) ?? attempt(gpuRef)
+  );
+}
 interface Options {
   video: HTMLVideoElement | null;
   /** Camera-corrected heading in degrees, or null if unavailable. */
@@ -30,16 +66,17 @@ export function useScan({ video, heading, profile, camera }: Options) {
   const covRef = useRef(coverage);
   const headingRef = useRef(heading);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     headingRef.current = heading;
   }, [heading]);
   const finish = useCallback(() => {
-    let bi = -1;
-    for (let i = 0; i < SLICE_COUNT; i++) {
-      if (best.current[i] >= 0 && (bi < 0 || best.current[i] > best.current[bi]))
-        bi = i;
+    const scores = best.current;
+    const top = Math.max(...scores);
+    if (top >= 0) {
+      const tied = scores.flatMap((v, i) => (top - v < 1e-9 ? [i] : []));
+      setTargetHeading(sliceCenter(tied[Math.floor(tied.length / 2)]));
     }
-    if (bi >= 0) setTargetHeading(sliceCenter(bi));
     setScanning(false);
   }, []);
   const reset = useCallback(() => {
@@ -68,23 +105,14 @@ export function useScan({ video, heading, profile, camera }: Options) {
     if (!scanning || !video) return;
     const id = setInterval(() => {
       const h = headingRef.current;
-      if (h === null || video.videoWidth === 0 || video.videoHeight === 0)
+      if (h === null || !Number.isFinite(h) || video.videoWidth === 0 || video.videoHeight === 0)
         return;
       const aspect = window.innerWidth / window.innerHeight;
       const c = coverCrop(video.videoWidth, video.videoHeight, aspect);
       const w = SAMPLE_W;
       const hh = Math.max(1, Math.round(SAMPLE_W / aspect));
-      let canvas = canvasRef.current;
-      if (!canvas) {
-        canvas = document.createElement("canvas");
-        canvasRef.current = canvas;
-      }
-      canvas.width = w;
-      canvas.height = hh;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
-      ctx.drawImage(video, c.sx, c.sy, c.sw, c.sh, 0, 0, w, hh);
-      const img = ctx.getImageData(0, 0, w, hh);
+      const img = grab(video, c, w, hh, canvasRef, gpuCanvasRef);
+      if (!img) return; // blank frame: do not score or mark coverage
       const t = TUNING[profile];
       const regions = buildRegions(w, hh, {
         outerStripFraction: t.outerStripFraction,
