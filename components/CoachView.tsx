@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import CameraView from "./CameraView";
 import HeadingArrows from "./overlays/HeadingArrows";
 import TiltArrows from "./overlays/TiltArrows";
@@ -29,6 +29,19 @@ export default function CoachView() {
     useDeviceOrientation(true);
   // Camera-corrected heading target (TEMPORARY test target; removed in T12).
   const [targetHeading, setTargetHeading] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+  const showToast = (msg: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(msg);
+    toastTimer.current = setTimeout(() => setToast(null), 2000);
+  };
 
   const corrected = orientation
     ? orientForCamera(
@@ -70,15 +83,35 @@ export default function CoachView() {
               Scan to find the best spot
             </div>
           ) : null}
-          <button
-            type="button"
-            onClick={() =>
-              corrected && setTargetHeading((corrected.heading + 90) % 360)
-            }
-            className="pointer-events-auto absolute bottom-6 left-4 rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
-          >
-            Set test target
-          </button>
+          <div className="pointer-events-auto absolute bottom-6 left-4 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (!corrected) return;
+                const t = Math.round((corrected.heading + 90) % 360) % 360;
+                setTargetHeading(t);
+                showToast(`Target set: ${t} deg`);
+              }}
+              className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
+            >
+              Set test target
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTargetHeading(null);
+                showToast("Target cleared");
+              }}
+              className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
+            >
+              Clear target
+            </button>
+          </div>
+          {toast ? (
+            <div className="absolute inset-x-0 bottom-20 text-center text-sm text-white drop-shadow">
+              {toast}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {status === "needs-permission" ? (
