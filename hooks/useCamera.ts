@@ -10,9 +10,8 @@ export interface Resolution {
   height: number;
 }
 
-export function useCamera(active: boolean) {
+export function useCamera(active: boolean, facing: Facing) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [facing, setFacing] = useState<Facing>("environment");
   const [status, setStatus] = useState<CameraStatus>("idle");
   const [resolution, setResolution] = useState<Resolution | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -72,11 +71,7 @@ export function useCamera(active: boolean) {
     };
   }, [active, facing, attempt]);
 
-  const flip = useCallback(
-    () => setFacing((f) => (f === "user" ? "environment" : "user")),
-    [],
-  );
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  return { videoRef, facing, status, resolution, flip, retry };
+  return { videoRef, facing, status, resolution, retry };
 }

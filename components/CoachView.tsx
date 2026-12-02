@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import CaptureButton from "./CaptureButton";
+import Gallery from "./Gallery";
+import ModeSwitcher from "./ModeSwitcher";
+import ModeOutline from "./overlays/ModeOutline";
 import CameraView from "./CameraView";
 import HeadingArrows from "./overlays/HeadingArrows";
 import TiltArrows from "./overlays/TiltArrows";
@@ -15,6 +19,10 @@ import {
 } from "./StatusMessage";
 import { useDeviceOrientation } from "@/hooks/useDeviceOrientation";
 import { useScan } from "@/hooks/useScan";
+import { useCapture } from "@/hooks/useCapture";
+import { useGallery } from "@/hooks/useGallery";
+import { DEFAULT_BACK_MODE, MODES, type ModeId } from "@/lib/modes";
+import { defaultPoseId, getPose } from "@/lib/poses";
 import { canStop, coveredCount } from "@/lib/slices";
 import {
   headingDelta,
@@ -23,11 +31,21 @@ import {
   withinTolerance,
 } from "@/lib/heading";
 
-// TEMPORARY (T9): fixed tilt target in degrees. Removed in T13.
-const TEMP_TILT_TARGET = 10;
 
 export default function CoachView() {
-  const [front, setFront] = useState(false);
+  const [mode, setMode] = useState<ModeId>(DEFAULT_BACK_MODE);
+  const [lastBack, setLastBack] = useState<ModeId>(DEFAULT_BACK_MODE);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const cfg = MODES[mode];
+  const front = cfg.camera === "front";
+  const spooky = mode === "spooky";
+  const pose = getPose(mode, defaultPoseId(mode));
+  const selectMode = (m: ModeId) => {
+    setMode(m);
+    if (MODES[m].camera === "back") setLastBack(m);
+  };
+  const flip = () => selectMode(front ? lastBack : "selfie");
+  const gallery = useGallery();
   const { status, orientation, source, requestPermission } =
     useDeviceOrientation(true);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -39,32 +57,46 @@ export default function CoachView() {
       )
     : null;
 
+  const capture = useCapture(video, front, mode);
+  const onCapture = async () => {
+    const url = await capture();
+    if (url) gallery.add(url);
+  };
   const scan = useScan({
     video,
     heading: corrected?.heading ?? null,
-    profile: front ? "selfie" : "back",
-    camera: front ? "front" : "back",
+    profile: cfg.profile,
+    camera: cfg.camera,
+    resetKey: mode,
   });
+  const pill = spooky
+    ? "bg-zinc-950/90 text-zinc-200"
+    : "bg-white/90 text-zinc-900";
   const targetHeading = scan.targetHeading;
   const hasTarget = targetHeading !== null && corrected !== null;
   const hDelta = hasTarget ? headingDelta(corrected.heading, targetHeading) : 0;
-  const tDelta = hasTarget ? TEMP_TILT_TARGET - corrected.tilt : 0;
+  const tDelta = hasTarget ? cfg.targetTiltDeg - corrected.tilt : 0;
   const roll = orientation?.roll ?? 0;
   const ready =
     hasTarget &&
     headingWithinTolerance(corrected.heading, targetHeading, 5) &&
-    withinTolerance(corrected.tilt, TEMP_TILT_TARGET, 5) &&
+    withinTolerance(corrected.tilt, cfg.targetTiltDeg, 5) &&
     withinTolerance(roll, 0, 3);
 
   return (
     <>
       <CameraView
         active
-        onFacingChange={(f) => setFront(f === "user")}
+        facing={front ? "user" : "environment"}
+        onFlip={flip}
+        spooky={spooky}
         onVideoChange={setVideo}
       />
       {status === "active" && orientation ? (
         <div className="pointer-events-none fixed inset-0">
+          {pose ? (
+            <ModeOutline outline={pose.outline} tip={pose.tip} spooky={spooky} />
+          ) : null}
           <LevelLine roll={roll} />
           {hasTarget && !ready ? (
             <>
@@ -94,7 +126,7 @@ export default function CoachView() {
                 type="button"
                 onClick={scan.stop}
                 disabled={!canStop(scan.coverage)}
-                className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900 disabled:opacity-50"
+                className={`rounded-full px-4 py-2 text-sm disabled:opacity-50 ${pill}`}
               >
                 Stop scan
               </button>
@@ -102,13 +134,33 @@ export default function CoachView() {
               <button
                 type="button"
                 onClick={scan.start}
-                className="rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
+                className={`rounded-full px-4 py-2 text-sm ${pill}`}
               >
                 {hasTarget ? "Rescan" : "Start scan"}
               </button>
             )}
           </div>
+          <div className="absolute inset-x-0 bottom-24 flex justify-center">
+            <ModeSwitcher mode={mode} onSelect={selectMode} />
+          </div>
+          <div className="pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setGalleryOpen(true)}
+              className={`rounded-full px-3 py-2 text-xs ${pill}`}
+            >
+              Photos ({gallery.photos.length})
+            </button>
+            <CaptureButton onCapture={onCapture} spooky={spooky} />
+          </div>
         </div>
+      ) : null}
+      {galleryOpen ? (
+        <Gallery
+          photos={gallery.photos}
+          onClose={() => setGalleryOpen(false)}
+          spooky={spooky}
+        />
       ) : null}
       {status === "needs-permission" ? (
         <StatusBanner

@@ -7,16 +7,14 @@ import StatusMessage, { CAMERA_DENIED_COPY } from "./StatusMessage";
 
 interface Props {
   active: boolean;
-  onFacingChange?: (facing: "user" | "environment") => void;
+  facing: "user" | "environment";
+  onFlip: () => void;
+  spooky?: boolean;
   onVideoChange?: (video: HTMLVideoElement | null) => void;
 }
 
-export default function CameraView({ active, onFacingChange, onVideoChange }: Props) {
-  const { videoRef, facing, status, resolution, flip, retry } =
-    useCamera(active);
-  useEffect(() => {
-    onFacingChange?.(facing);
-  }, [facing, onFacingChange]);
+export default function CameraView({ active, facing, onFlip, spooky, onVideoChange }: Props) {
+  const { videoRef, status, resolution, retry } = useCamera(active, facing);
   useEffect(() => {
     onVideoChange?.(videoRef.current);
     return () => onVideoChange?.(null);
@@ -65,8 +63,10 @@ export default function CameraView({ active, onFacingChange, onVideoChange }: Pr
       ) : null}
       <button
         type="button"
-        onClick={flip}
-        className="absolute bottom-6 right-4 rounded-full bg-white/90 px-4 py-2 text-sm text-zinc-900"
+        onClick={onFlip}
+        className={`absolute bottom-6 right-4 rounded-full px-4 py-2 text-sm ${
+          spooky ? "bg-zinc-900/90 text-zinc-200" : "bg-white/90 text-zinc-900"
+        }`}
       >
         Flip camera
       </button>

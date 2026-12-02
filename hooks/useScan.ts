@@ -57,8 +57,10 @@ interface Options {
   heading: number | null;
   profile: ScoreProfile;
   camera: "front" | "back";
+  /** Extra key; a change clears the target (e.g. the mode id). */
+  resetKey?: string;
 }
-export function useScan({ video, heading, profile, camera }: Options) {
+export function useScan({ video, heading, profile, camera, resetKey }: Options) {
   const [scanning, setScanning] = useState(false);
   const [coverage, setCoverage] = useState(createCoverage);
   const [targetHeading, setTargetHeading] = useState<number | null>(null);
@@ -87,7 +89,7 @@ export function useScan({ video, heading, profile, camera }: Options) {
     setScanning(false);
   }, []);
   // Clear on mode (profile) or camera change.
-  const key = `${profile}|${camera}`;
+  const key = `${profile}|${camera}|${resetKey ?? ""}`;
   const lastKey = useRef(key);
   useEffect(() => {
     if (lastKey.current === key) return;
